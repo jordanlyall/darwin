@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>darwinfleet.eth: hand the subtree to the fleet registry</title>
+<style>body{font:15px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 16px}code{word-break:break-all}button{font:inherit;padding:8px 16px}</style>
+<h1>darwinfleet.eth owner transaction</h1>
+<p>One mainnet transaction from <b>jordanlyall.eth</b> (<code>0xcf88FA6eE6D111b04bE9b06ef6fAD6bD6691B88c</code>):</p>
+<p><code>ETHRegistry(0xf60aba43E1f7F3DAB1186Ff03B561401C9Df85E2).setSubregistry(labelhash("darwinfleet"), <span id="reg"></span>)</code></p>
+<p>It points <code>*.darwinfleet.eth</code> at the fleet's own registry. The parent name's records are untouched. Undo it any time by calling the same function with another address.</p>
+<button id="go">Connect wallet and send</button>
+<pre id="out"></pre>
+<script type="module">
+import { createWalletClient, custom, encodeFunctionData, labelhash } from 'https://esm.sh/viem@2.58.8'
+import { mainnet } from 'https://esm.sh/viem@2.58.8/chains'
+const REGISTRY = new URLSearchParams(location.search).get('registry')
+document.getElementById('reg').textContent = REGISTRY ?? '(missing ?registry=0x...)'
+const out = (s) => document.getElementById('out').textContent += s + '\n'
+document.getElementById('go').onclick = async () => {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(REGISTRY ?? '')) return out('missing ?registry=0x... in the URL')
+  const w = createWalletClient({ chain: mainnet, transport: custom(window.ethereum) })
+  const [account] = await w.requestAddresses()
+  if (account.toLowerCase() !== '0xcf88fa6ee6d111b04be9b06ef6fad6bd6691b88c') return out(`connected ${account}; switch to jordanlyall.eth`)
+  await w.switchChain({ id: 1 })
+  const data = encodeFunctionData({
+    abi: [{ name: 'setSubregistry', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'anyId', type: 'uint256' }, { name: 'registry', type: 'address' }], outputs: [] }],
+    functionName: 'setSubregistry', args: [BigInt(labelhash('darwinfleet')), REGISTRY],
+  })
+  const hash = await w.sendTransaction({ account, to: '0xf60aba43E1f7F3DAB1186Ff03B561401C9Df85E2', data })
+  out(`sent: https://etherscan.io/tx/${hash}`)
+}
+</script>
