@@ -1,0 +1,48 @@
+{
+  "name": "darwinfleet",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "server": "tsx src/server.ts",
+    "darwin": "tsx src/cli.ts",
+    "ens": "tsx scripts/ens.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module",
+  "dependencies": {
+    "@ensdomains/ensjs": "5.4.0",
+    "@ensdomains/ensjs-abi": "5.0.6",
+    "@x402/core": "2.33.0",
+    "@x402/evm": "2.33.0",
+    "@x402/express": "2.33.0",
+    "@x402/extensions": "2.33.0",
+    "@x402/fetch": "2.33.0",
+    "express": "^5.3.0",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@artblocks/abxfs-cli": "0.6.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "bin": {
+    "darwin": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

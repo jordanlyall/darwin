@@ -1,0 +1,92 @@
+// darwin hire <agent.darwinfleet.eth> <file>
+// Everything about the agent (endpoint, chain, token, payee) comes from ENS.
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, basename, extname } from 'node:path'
+import { createPublicClient, http, erc20Abi, formatUnits, getAddress, type Hex } from 'viem'
+import { base } from 'viem/chains'
+import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts'
+import { x402Client, wrapFetchWithPayment, decodePaymentResponseHeader } from '@x402/fetch'
+import { ExactEvmScheme } from '@x402/evm/exact/client'
+import { resolveAgent } from './ens.ts'
+
+const MAX_USD = process.env.DARWIN_MAX_USD ?? '0.10'
+const TYPES: Record<string, string> = { '.html': 'text/html', '.htm': 'text/html', '.txt': 'text/plain', '.md': 'text/markdown', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+
+function wallet() {
+  if (process.env.DARWIN_PK) return privateKeyToAccount(process.env.DARWIN_PK as Hex)
+  const dir = join(homedir(), '.darwin')
+  const f = join(dir, 'key')
+  if (!existsSync(f)) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(f, generatePrivateKey() + '\n', { mode: 0o600 })
+    console.log(`made a new wallet for Darwin jobs at ${f}`)
+  }
+  return privateKeyToAccount(readFileSync(f, 'utf8').trim() as Hex)
+}
+
+async function hire(name: string, file: string) {
+  if (!name || !file) throw new Error('usage: darwin hire <agent.darwinfleet.eth> <file>')
+  const bytes = readFileSync(file)
+
+  console.log(`resolving ${name} from ENS...`)
+  const agent = await resolveAgent(name)
+  const payees = new Map<number, string>()
+  for (const p of agent.prefs) { const a = await agent.payee(p.chainId); if (a) payees.set(p.chainId, a.toLowerCase()) }
+  console.log(`  endpoint  ${agent.endpoint}`)
+  for (const p of agent.prefs) console.log(`  pays in   ${p.token} on eip155:${p.chainId} to ${payees.get(p.chainId) ?? '(no payee in ENS)'}`)
+
+  const signer = wallet()
+  const usdcPref = agent.prefs.find((p) => p.chainId === 8453)
+  if (usdcPref) {
+    const bal = await createPublicClient({ chain: base, transport: http() }).readContract({ address: usdcPref.token, abi: erc20Abi, functionName: 'balanceOf', args: [signer.address] })
+    console.log(`  your wallet ${signer.address} has ${formatUnits(bal, 6)} USDC on Base`)
+    if (bal === 0n) {
+      console.log(`\nSend a few cents of USDC on Base to ${signer.address}, then run this again.`)
+      process.exit(2)
+    }
+  }
+
+  const client = new x402Client()
+  client.register('eip155:*', new ExactEvmScheme(signer))
+  client.setSpendControls({ maxAmountPerPayment: `$${MAX_USD}` })
+  // Only pay what ENS says: same chain, same token, same payee.
+  client.registerPolicy((_v, reqs) => reqs.filter((r) => {
+    const chainId = Number(String(r.network).split(':')[1])
+    const pref = agent.prefs.find((p) => p.chainId === chainId)
+    const ok = !!pref && getAddress(r.asset) === pref.token && r.payTo.toLowerCase() === payees.get(chainId)
+    if (!ok) console.log(`  refusing a payment option ENS does not name: ${r.network} ${r.asset} -> ${r.payTo}`)
+    return ok
+  }))
+  const pay = wrapFetchWithPayment(fetch, client)
+
+  console.log(`sending ${basename(file)} (${bytes.length} bytes)... this takes a minute while it is written on chain`)
+  const res = await pay(agent.endpoint, {
+    method: 'POST',
+    headers: { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-darwin-filename': basename(file) },
+    body: bytes,
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`)
+  const header = res.headers.get('PAYMENT-RESPONSE') ?? res.headers.get('X-PAYMENT-RESPONSE')
+  const settle = header ? decodePaymentResponseHeader(header) : null
+  const receipt = { ...body, payment: settle, resolvedFrom: { name: agent.name, endpoint: agent.endpoint } }
+
+  mkdirSync('darwin-receipts', { recursive: true })
+  const out = join('darwin-receipts', `${agent.name}-${Date.now()}.json`)
+  writeFileSync(out, JSON.stringify(receipt, null, 2) + '\n')
+  console.log(`\npermanent link  ${body.link}`)
+  console.log(`project page    ${body.page}`)
+  if (settle?.transaction) console.log(`payment         https://basescan.org/tx/${settle.transaction}`)
+  console.log(`receipt         ${out}`)
+}
+
+const [cmd, ...args] = process.argv.slice(2)
+try {
+  if (cmd === 'hire') await hire(args[0], args[1])
+  else if (cmd === 'resolve') console.log(await resolveAgent(args[0]))
+  else console.log('usage: darwin hire <agent.darwinfleet.eth> <file>')
+} catch (e: any) {
+  console.error(`darwin: ${e.message ?? e}`)
+  process.exit(1)
+}
