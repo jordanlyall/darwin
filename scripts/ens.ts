@@ -100,8 +100,14 @@ async function spawn(label: string, endpoint: string) {
   await write(`records ${name}`, { address: state.resolver, abi: permissionedResolverMulticallSnippet, functionName: 'multicall', args: [calls] })
 }
 
+async function setEndpoint(label: string, endpoint: string) {
+  if (!state.resolver) throw new Error('run setup --send first')
+  await write(`endpoint ${label}`, { address: state.resolver, abi: permissionedResolverSetTextSnippet, functionName: 'setText', args: [dnsEncode(`${label}.${PARENT}.eth`), KEYS.endpoint, endpoint] })
+}
+
 const [cmd, a, b] = process.argv.slice(2).filter((x) => x !== '--send')
 if (cmd === 'setup') await setup()
+else if (cmd === 'endpoint') await setEndpoint(a, b)
 else if (cmd === 'owner-tx') await ownerTx()
 else if (cmd === 'spawn') await spawn(a, b)
 else console.log('usage: setup | owner-tx | spawn <label> <endpoint>  [--send]')
