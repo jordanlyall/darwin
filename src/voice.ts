@@ -2,7 +2,7 @@
 // set by its temperament genes. Whatever it says may be written on chain forever, so every line
 // passes an allowlist guard first; anything that fails is replaced by a canned line.
 import Anthropic from '@anthropic-ai/sdk'
-import type { Genome } from '../token/svg.ts'
+import type { Genome } from './art.ts'
 
 const MODEL = 'claude-haiku-5-5'
 const MAX_LEN = 160

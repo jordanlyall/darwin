@@ -4,10 +4,9 @@
 //   tsx scripts/fleet.ts adopt <label> '<genome json>' [--send]   same, for an agent whose subname already exists (kestrel)
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { readFileSync, writeFileSync, appendFileSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync, appendFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { faceSVG, type Genome } from '../token/svg.ts'
+import { draw, toWebp, extinctWebp, artPng, artWebp, MAX_ART, type Genome } from '../src/art.ts'
 import { speak, checkName, checkMotto } from '../src/voice.ts'
 
 process.loadEnvFile()
@@ -41,10 +40,19 @@ export function validate(label: string, g: Genome) {
 
 const tokenRef = (id: string) => `eip155:8453/erc721:${TOKEN}/${id}`
 
-// Mint, then write genome, alive, name and the SVG thumbnail. Returns the token id.
+// The portrait: founders' are already drawn; a newborn's is drawn now (~2 min, ChatGPT via Codex).
+async function ensureArt(g: Genome) {
+  if (existsSync(artWebp(g.name))) return console.log(`  art: ${artWebp(g.name)} (${statSync(artWebp(g.name)).size} B)`)
+  if (existsSync(artPng(g.name))) await toWebp(g.name)
+  else { console.log('  drawing portrait from genome + parents (~2 min)...'); await draw(g) }
+  console.log(`  art: ${artWebp(g.name)} (${statSync(artWebp(g.name)).size} B)`)
+}
+
+// Mint, then write genome, alive, art, name and the thumbnail. Returns the token id.
 async function makeToken(label: string, g: Genome): Promise<string> {
+  if (statSync(artWebp(label)).size > MAX_ART) throw new Error('art over one chunk')
   if (!send) {
-    console.log(`  would mint a token in ${TOKEN} to ${AGENT_WALLET}, then set genome, alive=true, name, image (${faceSVG(g, true).length} B svg)`)
+    console.log(`  would mint a token in ${TOKEN} to ${AGENT_WALLET}, then set genome, alive=true, art, name, image`)
     return '?'
   }
   const m = await abx(['mint', TOKEN, '--to', AGENT_WALLET, '--embedded', '--json'])
@@ -52,17 +60,17 @@ async function makeToken(label: string, g: Genome): Promise<string> {
   console.log(`  minted token #${id}`)
   await abx(['configure-param', TOKEN, id, 'genome', JSON.stringify(g), '--embedded'])
   await abx(['configure-param', TOKEN, id, 'alive', 'true', '--embedded'])
+  await abx(['configure-param', TOKEN, id, 'art', '--file', artWebp(label), '--embedded'])
   await abx(['set-field', TOKEN, '--field', 'name', '--text', `${label}.darwinfleet.eth`, '--token', id, '--embedded'])
-  await setFace(id, g, true)
-  console.log(`  token #${id}: genome, name, face set`)
+  await abx(['set-field', TOKEN, '--field', 'image', '--file', artWebp(label), '--token', id, '--embedded'])
+  console.log(`  token #${id}: genome, art, name, image set`)
   return id
 }
 
-export async function setFace(id: string, g: Genome, alive: boolean) {
-  const dir = mkdtempSync(join(tmpdir(), 'darwin-face-'))
-  const f = join(dir, 'face.svg')
-  writeFileSync(f, faceSVG(g, alive))
-  await abx(['set-field', TOKEN, '--field', 'image', '--file', f, '--token', id, '--embedded'])
+// Retire a token's look: alive=false (the live card greys and stamps itself) and the stamped grey thumbnail.
+export async function markExtinct(id: string, g: Genome) {
+  await abx(['configure-param', TOKEN, id, 'alive', 'false', '--embedded'])
+  await abx(['set-field', TOKEN, '--field', 'image', '--file', await extinctWebp(g), '--token', id, '--embedded'])
 }
 
 async function ens(args: string[]) {
@@ -81,6 +89,7 @@ async function bring(label: string, genomeJson: string, mode: 'birth' | 'adopt')
   const { line, source } = await speak(g, { kind: 'birth', parents: g.parents }, names)
   console.log(`  first words (${source}): "${line}"`)
 
+  await ensureArt(g)
   const id = await makeToken(label, g)
   const extra = {
     description: line,
