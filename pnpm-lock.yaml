@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@anthropic-ai/sdk':
+        specifier: ^1.17.0
+        version: 1.17.0(zod@4.6.7)
       '@ensdomains/ensjs':
         specifier: 5.4.0
         version: 5.4.0(viem@2.58.8(typescript@7.0.2)(zod@4.6.7))
@@ -240,6 +243,15 @@ packages:
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
 
+  '@anthropic-ai/sdk@1.17.0':
+    resolution: {integrity: sha512-5rVmx+2NYKv1UBMyG0kmPsG3IBcxeynpXfQexIZYiWeZZRsE2fP0/S9LQy/yCJ97yVkyj4r3sAheQ0WQHd8NjQ==}
+    hasBin: true
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
   '@artblocks/abx-creator-wallet@0.1.0':
     resolution: {integrity: sha512-zFVvVzi9e5HwaYMvBQk4eHYqM5BLivYPAllxwSMwdG0ySVfX2OC+n1V6cg1cBGqVQy8dxuhZUu2/iXxrWgSFNg==}
     engines: {node: '>=22.13.0'}
@@ -264,6 +276,10 @@ packages:
   '@artblocks/abxfs-sdk@0.6.0':
     resolution: {integrity: sha512-c2f2kldoBRy0l7ylBBS17B3nTWY10aJZ9aY1DKzNrsd+wR0rBst3dt83ADDF5QYeKtEFyDk3n5kle+GgjVjMZQ==}
     engines: {node: '>=22.13.0'}
+
+  '@babel/runtime@7.29.17':
+    resolution: {integrity: sha512-CvlZdpED5dsu21yK0DfpXksJWt1zeW09lY49hp7P9cA5Qedx/QkwEs1PfluSJjijH9i94oT9LmtgGWlPY8ISzw==}
+    engines: {node: '>=6.9.0'}
 
   '@ensdomains/address-encoder@2.0.1':
     resolution: {integrity: sha512-7aXfYgUfc3odGY9N6A3wvVZhEtv3gAwNfLzUdXX2TSkkuXZyZnpzAjKSijStnt0yhjzKyVNL7guhUg1ZX54bQw==}
@@ -563,6 +579,10 @@ packages:
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
+
+  '@opentelemetry/api@1.10.0':
+    resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
+    engines: {node: '>=8.0.0'}
 
   '@privy-io/node@0.38.0':
     resolution: {integrity: sha512-EpDnwRAgGfolrjlBvSgtLqTUdCQ12nOEShxw3kOxr/fGt8T33kHKPhG9ndCHXsxhO39MhcvMOXQotc/NpErC1Q==}
@@ -996,6 +1016,10 @@ packages:
   js-sha3@0.9.3:
     resolution: {integrity: sha512-BcJPCQeLg6WjEx3FE591wVAevlli8lxsxm9/FzV4HXkV49TmBH38Yvrpce6fjbADGMKFrBMGTqrVz3qPIZ88Gg==}
 
+  json-schema-to-ts@3.1.1:
+    resolution: {integrity: sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==}
+    engines: {node: '>=16'}
+
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
@@ -1141,6 +1165,9 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  ts-algebra@2.0.0:
+    resolution: {integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==}
+
   ts-pattern@5.9.2:
     resolution: {integrity: sha512-qAf+7M7Jjk7uebZeIo9uEzyintfuRtgHdzM9dqxRKcMi2dt76Ec+FH2wW3bnU9TuGLkZIJLoLs7cCQnU7Tu8ig==}
 
@@ -1215,6 +1242,14 @@ snapshots:
   '@adraffy/ens-normalize@1.10.1': {}
 
   '@adraffy/ens-normalize@1.11.1': {}
+
+  '@anthropic-ai/sdk@1.17.0(zod@4.6.7)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      json-schema-to-ts: 3.1.1
+      standardwebhooks: 1.0.0
+    optionalDependencies:
+      zod: 4.6.7
 
   '@artblocks/abx-creator-wallet@0.1.0(@x402/core@2.33.0)(@x402/evm@2.33.0(typescript@7.0.2))(@x402/fetch@2.33.0)(typescript@7.0.2)(zod@4.6.7)':
     dependencies:
@@ -1301,6 +1336,8 @@ snapshots:
       - typescript
       - utf-8-validate
       - zod
+
+  '@babel/runtime@7.29.17': {}
 
   '@ensdomains/address-encoder@2.0.1':
     dependencies:
@@ -1488,6 +1525,8 @@ snapshots:
       '@noble/hashes': 1.8.0
 
   '@noble/hashes@1.8.0': {}
+
+  '@opentelemetry/api@1.10.0': {}
 
   '@privy-io/node@0.38.0(@x402/core@2.33.0)(@x402/evm@2.33.0(typescript@7.0.2))(@x402/fetch@2.33.0)(viem@2.58.8(typescript@7.0.2)(zod@4.6.7))':
     dependencies:
@@ -1924,6 +1963,11 @@ snapshots:
 
   js-sha3@0.9.3: {}
 
+  json-schema-to-ts@3.1.1:
+    dependencies:
+      '@babel/runtime': 7.29.17
+      ts-algebra: 2.0.0
+
   json-schema-traverse@1.0.0: {}
 
   kleur@4.1.5: {}
@@ -2089,6 +2133,8 @@ snapshots:
       standardwebhooks: 1.0.0
 
   toidentifier@1.0.1: {}
+
+  ts-algebra@2.0.0: {}
 
   ts-pattern@5.9.2: {}
 

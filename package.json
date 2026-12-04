@@ -15,6 +15,7 @@
   "packageManager": "pnpm@12.26.0",
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@ensdomains/ensjs": "5.4.0",
     "@ensdomains/ensjs-abi": "5.0.6",
     "@x402/core": "2.33.0",
