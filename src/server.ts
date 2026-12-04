@@ -34,7 +34,7 @@ const jobsFile = new URL('jobs.jsonl', RECEIPTS)
 if (existsSync(jobsFile)) for (const l of readFileSync(jobsFile, 'utf8').split('\n').filter(Boolean)) { const r = JSON.parse(l); if (r.jobKey) done.set(r.jobKey, r) }
 
 // Check our own ENS records at boot: the server must agree with what clients will read.
-for (const label of Object.keys(FLEET)) {
+for (const label of Object.keys(FLEET).filter((l) => FLEET[l].alive !== false)) {
   try {
     const a = await resolveAgent(`${label}.darwinfleet.eth`)
     const p = await a.payee(8453)
@@ -58,6 +58,7 @@ app.get('/', (_req, res) => {
 app.use('/hire/:agent', (req, res, next) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST the file' })
   if (!FLEET[agentOf(req.originalUrl)]) return res.status(404).json({ error: 'no such agent in the fleet' })
+  if (FLEET[agentOf(req.originalUrl)].alive === false) return res.status(410).json({ error: 'this agent is extinct; pick a living one at darwinfleet.eth' })
   const len = Number(req.headers['content-length'] ?? 0)
   if (!len) return res.status(400).json({ error: 'empty body' })
   if (len > MAX_BYTES) return res.status(413).json({ error: `max ${MAX_BYTES} bytes` })
