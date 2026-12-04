@@ -1,6 +1,8 @@
 // darwin hire <agent.darwinfleet.eth> <file>
 // Everything about the agent (endpoint, chain, token, payee) comes from ENS.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync, chmodSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join, basename, extname } from 'node:path'
 import { createPublicClient, http, erc20Abi, formatUnits, getAddress, type Hex } from 'viem'
@@ -11,14 +13,44 @@ import { ExactEvmScheme } from '@x402/evm/exact/client'
 import { resolveAgent } from './ens.ts'
 
 const MAX_USD = process.env.DARWIN_MAX_USD ?? '0.10'
+const DAILY_USD = Number(process.env.DARWIN_DAILY_USD ?? '1.00')
+const CLIENT_VERSION = 'darwin-cli/1.1'
+const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+const DIR = join(homedir(), '.darwin')
+const SPEND = join(DIR, 'spend.jsonl')
+const qr = createRequire(import.meta.url)('qrcode-terminal')
+
+function privateDir() {
+  mkdirSync(DIR, { recursive: true, mode: 0o700 })
+  chmodSync(DIR, 0o700)
+}
+
+// USDC (6 decimals) spent today, from the local spend log every paid hire appends to.
+function spentToday(): number {
+  if (!existsSync(SPEND)) return 0
+  const day = new Date().toISOString().slice(0, 10)
+  return readFileSync(SPEND, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((r) => String(r.at).startsWith(day)).reduce((a, r) => a + Number(r.amount) / 1e6, 0)
+}
+
+async function usdcBalance(addr: `0x${string}`) {
+  return createPublicClient({ chain: base, transport: http() }).readContract({ address: USDC_BASE, abi: erc20Abi, functionName: 'balanceOf', args: [addr] })
+}
+
+// EIP-681 link: a phone wallet opens a USDC transfer on Base with the address and amount filled in.
+function fundingQR(addr: string, cents = 10) {
+  const link = `ethereum:${USDC_BASE}@8453/transfer?address=${addr}&uint256=${cents * 10000}`
+  console.log(`\nScan with a phone wallet to send ${(cents / 100).toFixed(2)} USDC on Base to ${addr}:\n`)
+  qr.generate(link, { small: true })
+  console.log(link)
+}
 const TYPES: Record<string, string> = { '.html': 'text/html', '.htm': 'text/html', '.txt': 'text/plain', '.md': 'text/markdown', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 function wallet() {
   if (process.env.DARWIN_PK) return privateKeyToAccount(process.env.DARWIN_PK as Hex)
-  const dir = join(homedir(), '.darwin')
-  const f = join(dir, 'key')
+  privateDir()
+  const f = join(DIR, 'key')
   if (!existsSync(f)) {
-    mkdirSync(dir, { recursive: true })
     writeFileSync(f, generatePrivateKey() + '\n', { mode: 0o600 })
     console.log(`made a new wallet for Darwin jobs at ${f}`)
   }
@@ -42,10 +74,15 @@ async function hire(name: string, file: string) {
     const bal = await createPublicClient({ chain: base, transport: http() }).readContract({ address: usdcPref.token, abi: erc20Abi, functionName: 'balanceOf', args: [signer.address] })
     console.log(`  your wallet ${signer.address} has ${formatUnits(bal, 6)} USDC on Base`)
     if (bal === 0n) {
-      console.log(`\nSend a few cents of USDC on Base to ${signer.address}, then run this again.`)
+      fundingQR(signer.address)
+      console.log(`\nThen run this again.`)
       process.exit(2)
     }
   }
+  const today = spentToday()
+  if (today + Number(MAX_USD) > DAILY_USD) throw new Error(`daily cap: spent $${today.toFixed(2)} today of $${DAILY_USD.toFixed(2)} (set DARWIN_DAILY_USD to change)`)
+  const jobKey = createHash('sha256').update(bytes).digest('hex')
+  let terms: any = null
 
   const client = new x402Client()
   client.register('eip155:*', new ExactEvmScheme(signer))
@@ -56,6 +93,7 @@ async function hire(name: string, file: string) {
     const pref = agent.prefs.find((p) => p.chainId === chainId)
     const ok = !!pref && getAddress(r.asset) === pref.token && r.payTo.toLowerCase() === payees.get(chainId)
     if (!ok) console.log(`  refusing a payment option ENS does not name: ${r.network} ${r.asset} -> ${r.payTo}`)
+    else terms ??= { scheme: r.scheme, network: r.network, asset: r.asset, amount: r.amount, payTo: r.payTo }
     return ok
   }))
   const pay = wrapFetchWithPayment(fetch, client)
@@ -63,18 +101,26 @@ async function hire(name: string, file: string) {
   console.log(`sending ${basename(file)} (${bytes.length} bytes)... this takes a minute while it is written on chain`)
   const res = await pay(agent.endpoint, {
     method: 'POST',
-    headers: { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-darwin-filename': basename(file) },
+    headers: { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-darwin-filename': basename(file), 'x-darwin-payer': signer.address, 'x-darwin-job': jobKey },
     body: bytes,
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`)
   const header = res.headers.get('PAYMENT-RESPONSE') ?? res.headers.get('X-PAYMENT-RESPONSE')
   const settle = header ? decodePaymentResponseHeader(header) : null
-  const receipt = { ...body, payment: settle, resolvedFrom: { name: agent.name, endpoint: agent.endpoint } }
+  const receipt = {
+    ...body,
+    payment: settle,
+    terms,
+    resolvedFrom: { name: agent.name, endpoint: agent.endpoint, paymentPreferences: agent.prefs, payees: Object.fromEntries(payees), at: new Date().toISOString() },
+    client: { version: CLIENT_VERSION, maxPerPaymentUsd: MAX_USD, dailyCapUsd: DAILY_USD, fileSha256: jobKey },
+  }
+  if (settle?.transaction && terms && !body.reused) appendFileSync(SPEND, JSON.stringify({ at: new Date().toISOString(), agent: agent.name, amount: terms.amount, tx: settle.transaction }) + '\n')
 
   mkdirSync('darwin-receipts', { recursive: true })
   const out = join('darwin-receipts', `${agent.name}-${Date.now()}.json`)
   writeFileSync(out, JSON.stringify(receipt, null, 2) + '\n')
+  if (body.reused) console.log(`\nalready done: you sent this exact file before, so here is the same link (no new charge)`)
   console.log(`\npermanent link  ${body.link}`)
   console.log(`project page    ${body.page}`)
   if (settle?.transaction) console.log(`payment         https://basescan.org/tx/${settle.transaction}`)
@@ -85,7 +131,9 @@ const [cmd, ...args] = process.argv.slice(2)
 try {
   if (cmd === 'hire') await hire(args[0], args[1])
   else if (cmd === 'resolve') console.log(await resolveAgent(args[0]))
-  else console.log('usage: darwin hire <agent.darwinfleet.eth> <file>')
+  else if (cmd === 'wallet') { const a = wallet().address; console.log(`your Darwin wallet: ${a}  (key in ${DIR})`); fundingQR(a) }
+  else if (cmd === 'balance') { const a = wallet().address; console.log(`${a}: ${formatUnits(await usdcBalance(a), 6)} USDC on Base, $${spentToday().toFixed(2)} spent today of $${DAILY_USD.toFixed(2)} cap`) }
+  else console.log('usage: darwin hire <agent.darwinfleet.eth> <file> | wallet | balance | resolve <name>')
 } catch (e: any) {
   console.error(`darwin: ${e.message ?? e}`)
   process.exit(1)

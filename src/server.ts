@@ -1,6 +1,7 @@
 // Darwin hire server: one endpoint for the whole fleet.
 //   POST /hire/<agent>   body = the file, x-darwin-filename header. Paid via x402.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import express from 'express'
 import { paymentMiddleware, x402ResourceServer } from '@x402/express'
 import { ExactEvmScheme } from '@x402/evm/exact/server'
@@ -21,6 +22,14 @@ const RECEIPTS = new URL('../receipts/', import.meta.url)
 mkdirSync(RECEIPTS, { recursive: true })
 
 const agentOf = (path: string) => decodeURIComponent(path.split('/')[2] ?? '').toLowerCase()
+
+// Retry safety: one job per (agent, file hash, payer). A retry after a slow upload gets the same
+// receipt, unpaid, instead of a second job and a second charge. The hash is computed here, never trusted.
+const done = new Map<string, any>()
+const running = new Map<string, Promise<any>>()
+const jobKey = (req: any) => `${agentOf(req.originalUrl)}:${createHash('sha256').update(req.body as Buffer).digest('hex')}:${String(req.headers['x-darwin-payer'] ?? '').toLowerCase()}`
+const jobsFile = new URL('jobs.jsonl', RECEIPTS)
+if (existsSync(jobsFile)) for (const l of readFileSync(jobsFile, 'utf8').split('\n').filter(Boolean)) { const r = JSON.parse(l); if (r.jobKey) done.set(r.jobKey, r) }
 
 // Check our own ENS records at boot: the server must agree with what clients will read.
 for (const label of Object.keys(FLEET)) {
@@ -53,6 +62,14 @@ app.use('/hire/:agent', (req, res, next) => {
   next()
 })
 
+app.use('/hire/:agent', express.raw({ type: () => true, limit: MAX_BYTES }), async (req, res, next) => {
+  if (!req.headers['x-darwin-payer']) return next()
+  const key = jobKey(req)
+  const prior = done.get(key) ?? (running.has(key) ? await running.get(key)!.catch(() => null) : null)
+  if (prior) return res.json({ ...prior, reused: true })
+  next()
+})
+
 app.use(paymentMiddleware({
   'POST /hire/*': {
     accepts: [{
@@ -70,16 +87,15 @@ app.use(paymentMiddleware({
 // One job at a time: one creator wallet, one serialized write sequence.
 let queue: Promise<unknown> = Promise.resolve()
 
-app.post('/hire/:agent', express.raw({ type: () => true, limit: MAX_BYTES }), async (req, res) => {
+app.post('/hire/:agent', async (req, res) => {
   const agent = agentOf(req.originalUrl)
   const filename = String(req.headers['x-darwin-filename'] ?? 'index.html').replace(/[^\w.\-]/g, '_').slice(0, 80) || 'index.html'
   const bytes = new Uint8Array(req.body as Buffer)
   const started = new Date().toISOString()
+  const key = req.headers['x-darwin-payer'] ? jobKey(req) : null
   const job = queue.then(() => preserve(bytes, filename, `darwin/${agent}/${started}`))
   queue = job.catch(() => {})
-  try {
-    const p = await job
-    const receipt = {
+  const result = job.then((p) => ({
       agent: `${agent}.darwinfleet.eth`,
       service: 'make-it-permanent',
       file: filename,
@@ -87,13 +103,23 @@ app.post('/hire/:agent', express.raw({ type: () => true, limit: MAX_BYTES }), as
       link: p.link,
       page: p.page,
       abxfs: { chainId: p.chainId, org: p.org, projectId: p.projectId, root: p.root, txs: p.txs },
+      fileSha256: createHash('sha256').update(bytes).digest('hex'),
+      price: FLEET[agent].price,
+      payTo,
       at: started,
-    }
-    appendFileSync(new URL('jobs.jsonl', RECEIPTS), JSON.stringify(receipt) + '\n')
+      ...(key ? { jobKey: key } : {}),
+  }))
+  if (key) running.set(key, result)
+  try {
+    const receipt = await result
+    if (key) done.set(key, receipt)
+    appendFileSync(jobsFile, JSON.stringify(receipt) + '\n')
     res.json(receipt)
   } catch (e: any) {
     console.error('job failed', e)
     res.status(500).json({ error: 'preservation failed; you were not charged' })
+  } finally {
+    if (key) running.delete(key)
   }
 })
 
