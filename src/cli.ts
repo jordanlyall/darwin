@@ -121,6 +121,7 @@ async function hire(name: string, file: string) {
   const out = join('darwin-receipts', `${agent.name}-${Date.now()}.json`)
   writeFileSync(out, JSON.stringify(receipt, null, 2) + '\n')
   if (body.reused) console.log(`\nalready done: you sent this exact file before, so here is the same link (no new charge)`)
+  if (body.says) console.log(`\n${String(body.agent).split('.')[0]}: "${body.says}"`)
   console.log(`\npermanent link  ${body.link}`)
   console.log(`project page    ${body.page}`)
   if (settle?.transaction) console.log(`payment         https://basescan.org/tx/${settle.transaction}`)

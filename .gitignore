@@ -5,3 +5,4 @@ node_modules/
 receipts/
 dist/
 .DS_Store
+darwin-receipts/

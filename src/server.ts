@@ -10,13 +10,15 @@ import { privateKeyToAccount } from 'viem/accounts'
 import type { Hex } from 'viem'
 import { preserve } from './abxfs.ts'
 import { resolveAgent } from './ens.ts'
+import { speak } from './voice.ts'
 
 try { process.loadEnvFile() } catch {}
 const PORT = Number(process.env.PORT ?? 8787)
 const FACILITATOR = process.env.DARWIN_FACILITATOR ?? 'https://facilitator.payai.network'
 const NETWORK = 'eip155:8453'
 const MAX_BYTES = 512 * 1024
-const FLEET: Record<string, { price: string }> = JSON.parse(readFileSync(new URL('../fleet/agents.json', import.meta.url), 'utf8'))
+const FLEET: Record<string, { price: string; genome?: any; alive?: boolean }> = JSON.parse(readFileSync(new URL('../fleet/agents.json', import.meta.url), 'utf8'))
+const MIME: Record<string, string> = { html: 'text/html', htm: 'text/html', txt: 'text/plain', md: 'text/markdown', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const payTo = privateKeyToAccount(process.env.DARWIN_SERVER_PK as Hex).address
 const RECEIPTS = new URL('../receipts/', import.meta.url)
 mkdirSync(RECEIPTS, { recursive: true })
@@ -95,7 +97,7 @@ app.post('/hire/:agent', async (req, res) => {
   const key = req.headers['x-darwin-payer'] ? jobKey(req) : null
   const job = queue.then(() => preserve(bytes, filename, `darwin/${agent}/${started}`))
   queue = job.catch(() => {})
-  const result = job.then((p) => ({
+  const result = job.then(async (p) => ({
       agent: `${agent}.darwinfleet.eth`,
       service: 'make-it-permanent',
       file: filename,
@@ -107,6 +109,7 @@ app.post('/hire/:agent', async (req, res) => {
       price: FLEET[agent].price,
       payTo,
       at: started,
+      says: FLEET[agent].genome ? (await speak(FLEET[agent].genome, { kind: 'job', bytes: bytes.length, mime: MIME[filename.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream' }, Object.keys(FLEET))).line : undefined,
       ...(key ? { jobKey: key } : {}),
   }))
   if (key) running.set(key, result)
