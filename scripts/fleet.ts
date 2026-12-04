@@ -55,9 +55,14 @@ async function makeToken(label: string, g: Genome): Promise<string> {
     console.log(`  would mint a token in ${TOKEN} to ${AGENT_WALLET}, then set genome, alive=true, art, name, image`)
     return '?'
   }
-  const m = await abx(['mint', TOKEN, '--to', AGENT_WALLET, '--embedded', '--json'])
-  const id = String(JSON.parse(m.stdout.trim().split('\n').pop()!).tokenIds[0])
-  console.log(`  minted token #${id}`)
+  // DARWIN_RESUME_ID=<id> finishes a token that was minted but not set up (a run that stopped after the mint).
+  let id = process.env.DARWIN_RESUME_ID
+  if (!id) {
+    const m = await abx(['mint', TOKEN, '--to', AGENT_WALLET, '--embedded', '--json'])
+    const out = m.stdout.slice(m.stdout.indexOf('{'), m.stdout.lastIndexOf('}') + 1)
+    id = String(JSON.parse(out).tokenIds[0])
+    console.log(`  minted token #${id}`)
+  } else console.log(`  resuming token #${id}`)
   await abx(['configure-param', TOKEN, id, 'genome', JSON.stringify(g), '--embedded'])
   await abx(['configure-param', TOKEN, id, 'alive', 'true', '--embedded'])
   await abx(['configure-param', TOKEN, id, 'art', '--file', artWebp(label), '--embedded'])
