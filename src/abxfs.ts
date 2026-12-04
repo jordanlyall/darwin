@@ -28,9 +28,14 @@ export async function preserve(bytes: Uint8Array, filename: string, projectName:
   const args = ['upload', path, '--name', projectName, '--chain', process.env.DARWIN_FS_CHAIN ?? 'base', '--embedded', '--json']
   args.push(opts.dryRun ? '--dry-run' : '--yes')
   try {
-    const { stdout } = await run(ABXFS, args, { maxBuffer: 16 << 20, timeout: 300_000 })
+    // abxfs exits 1 when only its after-publish presentation step fails (seen: the public RPC lagging a block
+    // behind its own write). The file is already permanent then, so "published: true" counts as done.
+    let stdout: string
+    try { ({ stdout } = await run(ABXFS, args, { maxBuffer: 16 << 20, timeout: 300_000 })) }
+    catch (e: any) { if (!e.stdout) throw e; stdout = e.stdout }
     const r = JSON.parse(stdout.trim().split('\n').pop()!)
-    if (!r.ok) throw new Error(`abxfs upload failed: ${JSON.stringify(r)}`)
+    if (!r.ok && !(r.published && r.root && r.tokenId != null)) throw new Error(`abxfs upload failed: ${JSON.stringify(r)}`)
+    if (!r.ok) console.warn(`abxfs: published, but ${r.outcome}; recovery: ${(r.recovery ?? []).join(' ; ')}`)
     const org: string = r.org.toLowerCase()
     const projectId: string = String(r.tokenId)
     const chainId: number = r.chainId
