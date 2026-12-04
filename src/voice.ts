@@ -56,6 +56,7 @@ function persona(g: Genome): string {
 function prompt(m: Moment): string {
   if (m.kind === 'job') return `Someone just paid you to make a ${mimeWord(m.mime)} (${Math.round(Number(m.bytes) / 1024) || 1} KB) permanent. Say your one line about it.`
   if (m.kind === 'death') return `You are being retired: you ranked ${m.rank} of ${m.of} with ${m.jobs} paid jobs. Write your epitaph, one line. You may address one survivor by name: ${m.survivors.join(', ') || 'none'}.`
+  if (!m.parents.length) return `You are one of the four founding agents of the fleet: no parents, first of your line. Say your first words, one line.`
   return `You were just born from ${m.parents.join(' and ')}. Say your first words, one line, naming your parents.`
 }
 

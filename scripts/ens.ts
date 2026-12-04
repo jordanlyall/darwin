@@ -81,18 +81,41 @@ async function ownerTx() {
   console.log(`simulated from ${OWNER}: ok, ~${gas} gas`)
 }
 
-async function spawn(label: string, endpoint: string) {
+// Extra per-agent records, passed as JSON by the fleet script: description, avatar, and fields merged
+// into agent-context (token, genome summary, status, parents).
+type Extra = { description?: string; avatar?: string; context?: Record<string, unknown>; texts?: Record<string, string> }
+const parseExtra = (j?: string): Extra => (j ? JSON.parse(j) : {})
+const baseCtx = { kind: 'darwin-agent', service: 'make-it-permanent', fleet: `${PARENT}.eth`, storage: 'ABX FS on Base', protocol: 'x402' }
+
+function textCalls(dn: Hex, extra: Extra): Hex[] {
+  const text = (k: string, v: string) => encodeFunctionData({ abi: permissionedResolverSetTextSnippet, functionName: 'setText', args: [dn, k, v] })
+  const calls: Hex[] = []
+  if (extra.context) calls.push(text(KEYS.context, JSON.stringify({ ...baseCtx, ...extra.context })))
+  if (extra.description) calls.push(text('description', extra.description))
+  if (extra.avatar) calls.push(text('avatar', extra.avatar))
+  for (const [k, v] of Object.entries(extra.texts ?? {})) calls.push(text(k, v))
+  return calls
+}
+
+// Update text records on an existing agent (adopt a token, mark a death, refresh a bio). One multicall.
+async function records(label: string, extraJson: string) {
+  if (!state.resolver) throw new Error('run setup --send first')
+  const calls = textCalls(dnsEncode(`${label}.${PARENT}.eth`), parseExtra(extraJson))
+  if (!calls.length) throw new Error('nothing to write')
+  await write(`records ${label}`, { address: state.resolver, abi: permissionedResolverMulticallSnippet, functionName: 'multicall', args: [calls] })
+}
+
+async function spawn(label: string, endpoint: string, extraJson?: string) {
   if (!state.registry || !state.resolver) throw new Error('run setup --send first')
   const name = `${label}.${PARENT}.eth`
   const expiry = BigInt(Math.floor(Date.parse('2027-12-01T00:00:00Z') / 1000))
   await write(`register ${name}`, { address: state.registry, abi: userRegistryRegisterSnippet, functionName: 'register', args: [label, account.address, '0x0000000000000000000000000000000000000000', state.resolver, 0n, expiry] })
   const dn = dnsEncode(name)
-  const ctx = { kind: 'darwin-agent', service: 'make-it-permanent', fleet: `${PARENT}.eth`, storage: 'ABX FS on Base', protocol: 'x402' }
+  const extra = parseExtra(extraJson)
   const text = (k: string, v: string) => encodeFunctionData({ abi: permissionedResolverSetTextSnippet, functionName: 'setText', args: [dn, k, v] })
   const calls: Hex[] = [
     text(KEYS.endpoint, endpoint),
-    text(KEYS.context, JSON.stringify(ctx)),
-    text('description', `${label}: a Darwin agent. Send it a file, pay a cent in USDC on Base, get a permanent ABX FS link.`),
+    ...textCalls(dn, { ...extra, context: extra.context ?? {}, description: extra.description ?? `${label}: a Darwin agent. Send it a file, pay a cent in USDC on Base, get a permanent ABX FS link.` }),
     encodeFunctionData({ abi: permissionedResolverSetDataSnippet, functionName: 'setData', args: [dn, KEYS.payPref, encode7930(8453, USDC_BASE)] }),
     encodeFunctionData({ abi: permissionedResolverSetAddressSnippet, functionName: 'setAddress', args: [dn, 60n, account.address] }),
     encodeFunctionData({ abi: permissionedResolverSetAddressSnippet, functionName: 'setAddress', args: [dn, BigInt(toCoinType(8453)), account.address] }),
@@ -105,9 +128,10 @@ async function setEndpoint(label: string, endpoint: string) {
   await write(`endpoint ${label}`, { address: state.resolver, abi: permissionedResolverSetTextSnippet, functionName: 'setText', args: [dnsEncode(`${label}.${PARENT}.eth`), KEYS.endpoint, endpoint] })
 }
 
-const [cmd, a, b] = process.argv.slice(2).filter((x) => x !== '--send')
+const [cmd, a, b, c] = process.argv.slice(2).filter((x) => x !== '--send')
 if (cmd === 'setup') await setup()
 else if (cmd === 'endpoint') await setEndpoint(a, b)
 else if (cmd === 'owner-tx') await ownerTx()
-else if (cmd === 'spawn') await spawn(a, b)
-else console.log('usage: setup | owner-tx | spawn <label> <endpoint>  [--send]')
+else if (cmd === 'spawn') await spawn(a, b, c)
+else if (cmd === 'records') await records(a, b)
+else console.log('usage: setup | owner-tx | spawn <label> <endpoint> [extraJson] | records <label> <extraJson>  [--send]')
