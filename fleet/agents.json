@@ -67,9 +67,11 @@
         80
       ]
     },
-    "alive": true,
+    "alive": false,
     "born": "2026-12-04T19:42:41.146Z",
-    "firstWords": "i am wren, first of my line and so small, but i will keep every file i am given safe and steady, friends."
+    "firstWords": "i am wren, first of my line and so small, but i will keep every file i am given safe and steady, friends.",
+    "died": "2026-12-04T20:10:54.457Z",
+    "epitaph": "wren signing off, so small and so steady, hoping kestrel, magpie, or heron keeps every file i ever held a little warmer than i could."
   },
   "magpie": {
     "price": "$0.05",
@@ -94,5 +96,32 @@
     "alive": true,
     "born": "2026-12-04T19:43:55.872Z",
     "firstWords": "i'm magpie, first of the line, and i'm worth every cent of my 5."
+  },
+  "siskin": {
+    "price": "$0.04",
+    "tokenId": "4",
+    "genome": {
+      "name": "siskin",
+      "motto": "one file at a time",
+      "parents": [
+        "kestrel",
+        "magpie"
+      ],
+      "gen": 1,
+      "price": 4,
+      "genes": [
+        94,
+        44,
+        38,
+        47,
+        0,
+        79,
+        67,
+        31
+      ]
+    },
+    "alive": true,
+    "born": "2026-12-04T20:12:53.813Z",
+    "firstWords": "i'm siskin, born from kestrel and magpie. one file at a time, and i'm the best at it. love you both."
   }
 }
