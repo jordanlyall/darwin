@@ -69,15 +69,12 @@ async function hire(name: string, file: string) {
   for (const p of agent.prefs) console.log(`  pays in   ${p.token} on eip155:${p.chainId} to ${payees.get(p.chainId) ?? '(no payee in ENS)'}`)
 
   const signer = wallet()
+  let broke = false
   const usdcPref = agent.prefs.find((p) => p.chainId === 8453)
   if (usdcPref) {
     const bal = await createPublicClient({ chain: base, transport: http() }).readContract({ address: usdcPref.token, abi: erc20Abi, functionName: 'balanceOf', args: [signer.address] })
     console.log(`  your wallet ${signer.address} has ${formatUnits(bal, 6)} USDC on Base`)
-    if (bal === 0n) {
-      fundingQR(signer.address)
-      console.log(`\nThen run this again.`)
-      process.exit(2)
-    }
+    if (bal === 0n) { broke = true; console.log(`  no USDC yet: asking for your free first job`) }
   }
   const today = spentToday()
   if (today + Number(MAX_USD) > DAILY_USD) throw new Error(`daily cap: spent $${today.toFixed(2)} today of $${DAILY_USD.toFixed(2)} (set DARWIN_DAILY_USD to change)`)
@@ -99,12 +96,18 @@ async function hire(name: string, file: string) {
   const pay = wrapFetchWithPayment(fetch, client)
 
   console.log(`sending ${basename(file)} (${bytes.length} bytes)... this takes a minute while it is written on chain`)
-  const res = await pay(agent.endpoint, {
+  const res = await (broke ? fetch : pay)(agent.endpoint, {
     method: 'POST',
     headers: { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-darwin-filename': basename(file), 'x-darwin-payer': signer.address, 'x-darwin-job': jobKey },
     body: bytes,
   })
   const body = await res.json().catch(() => ({}))
+  if (res.status === 402) {
+    console.log(`\nYour free first job is used up (or the free ones ran out). Fund this wallet with a little USDC on Base:`)
+    fundingQR(signer.address)
+    console.log(`\nThen run this again.`)
+    process.exit(2)
+  }
   if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`)
   const header = res.headers.get('PAYMENT-RESPONSE') ?? res.headers.get('X-PAYMENT-RESPONSE')
   const settle = header ? decodePaymentResponseHeader(header) : null
@@ -121,6 +124,7 @@ async function hire(name: string, file: string) {
   const out = join('darwin-receipts', `${agent.name}-${Date.now()}.json`)
   writeFileSync(out, JSON.stringify(receipt, null, 2) + '\n')
   if (body.reused) console.log(`\nalready done: you sent this exact file before, so here is the same link (no new charge)`)
+  if (body.free) console.log(`\nfirst job free, on the fleet`)
   if (body.says) console.log(`\n${String(body.agent).split('.')[0]}: "${body.says}"`)
   console.log(`\npermanent link  ${body.link}`)
   console.log(`project page    ${body.page}`)

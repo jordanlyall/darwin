@@ -73,7 +73,23 @@ app.use('/hire/:agent', express.raw({ type: () => true, limit: MAX_BYTES }), asy
   next()
 })
 
-app.use(paymentMiddleware({
+// First job free: one per wallet and one per IP, at most FREE_JOBS in all. The payer header is not signed, so the
+// caps are what bound abuse; ABX FS gas is sponsored, so a free job costs the fleet nothing but a queue slot.
+const FREE_JOBS = Number(process.env.DARWIN_FREE_JOBS ?? 25)
+const freeFile = new URL('free.jsonl', RECEIPTS)
+const freeUsed = new Set<string>(existsSync(freeFile) ? readFileSync(freeFile, 'utf8').split('\n').filter(Boolean).flatMap((l) => { const r = JSON.parse(l); return [r.payer, r.ip] }) : [])
+let freeCount = existsSync(freeFile) ? readFileSync(freeFile, 'utf8').split('\n').filter(Boolean).length : 0
+app.use('/hire/:agent', (req: any, _res, next) => {
+  const payer = String(req.headers['x-darwin-payer'] ?? '').toLowerCase()
+  if (!/^0x[0-9a-f]{40}$/.test(payer) || req.headers['payment-signature'] || req.headers['x-payment']) return next()
+  if (freeCount >= FREE_JOBS || freeUsed.has(payer) || freeUsed.has(req.ip)) return next()
+  freeCount++; freeUsed.add(payer); freeUsed.add(req.ip)
+  appendFileSync(freeFile, JSON.stringify({ at: new Date().toISOString(), payer, ip: req.ip, agent: agentOf(req.originalUrl) }) + '\n')
+  req.darwinFree = true
+  next()
+})
+
+const paid = paymentMiddleware({
   'POST /hire/*': {
     accepts: [{
       scheme: 'exact',
@@ -85,12 +101,13 @@ app.use(paymentMiddleware({
     description: 'Make it permanent: your file on ABX FS (Base), with a permanent link.',
     mimeType: 'application/json',
   },
-}, server))
+}, server)
+app.use((req: any, res, next) => req.darwinFree ? next() : paid(req, res, next))
 
 // One job at a time: one creator wallet, one serialized write sequence.
 let queue: Promise<unknown> = Promise.resolve()
 
-app.post('/hire/:agent', async (req, res) => {
+app.post('/hire/:agent', async (req: any, res) => {
   const agent = agentOf(req.originalUrl)
   const filename = String(req.headers['x-darwin-filename'] ?? 'index.html').replace(/[^\w.\-]/g, '_').slice(0, 80) || 'index.html'
   const bytes = new Uint8Array(req.body as Buffer)
@@ -107,7 +124,8 @@ app.post('/hire/:agent', async (req, res) => {
       page: p.page,
       abxfs: { chainId: p.chainId, org: p.org, projectId: p.projectId, root: p.root, txs: p.txs },
       fileSha256: createHash('sha256').update(bytes).digest('hex'),
-      price: FLEET[agent].price,
+      price: req.darwinFree ? '$0' : FLEET[agent].price,
+      ...(req.darwinFree ? { free: true } : {}),
       payTo,
       at: started,
       says: FLEET[agent].genome ? (await speak(FLEET[agent].genome, { kind: 'job', bytes: bytes.length, mime: MIME[filename.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream' }, Object.keys(FLEET))).line : undefined,
@@ -121,6 +139,7 @@ app.post('/hire/:agent', async (req, res) => {
     res.json(receipt)
   } catch (e: any) {
     console.error('job failed', e)
+    if (req.darwinFree) { freeCount--; freeUsed.delete(String(req.headers['x-darwin-payer']).toLowerCase()); freeUsed.delete(req.ip) }
     res.status(500).json({ error: 'preservation failed; you were not charged' })
   } finally {
     if (key) running.delete(key)
