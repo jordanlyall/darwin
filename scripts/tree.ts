@@ -3,6 +3,7 @@
 // Usage: tsx scripts/tree.ts
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const root = join(import.meta.dirname, '..')
 const COLLECTION = '0xfaA8BD81fdBE4c70ef37dA3E5185238F1e6d6443'
@@ -12,10 +13,15 @@ const events = lines(join(root, 'fleet/events.jsonl'))
 const jobs = lines(join(root, 'receipts/jobs.jsonl'))
 
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+// Page art is a 240px copy (about 3 KB): the full-size art is already on chain in each token, and the
+// page has to stay small enough for one sponsored ABX FS upload.
 const art = (name: string, alive: boolean) => {
-  const f = join(root, 'fleet/art', alive ? `${name}.webp` : `${name}-extinct.webp`)
-  const p = existsSync(f) ? f : join(root, 'fleet/art', `${name}.webp`)
-  return existsSync(p) ? `data:image/webp;base64,${readFileSync(p).toString('base64')}` : ''
+  const base = alive ? name : `${name}-extinct`
+  const src = [join(root, 'fleet/art', `${base}.webp`), join(root, 'fleet/art', `${name}.webp`)].find(existsSync)
+  if (!src) return ''
+  const small = join(root, 'fleet/art/small', src.split('/').pop()!)
+  if (!existsSync(small)) { mkdirSync(join(root, 'fleet/art/small'), { recursive: true }); execFileSync('cwebp', ['-quiet', '-q', '55', '-resize', '240', '240', src, '-o', small]) }
+  return `data:image/webp;base64,${readFileSync(small).toString('base64')}`
 }
 const day = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }) + ' PT'
 const jobsFor = (name: string) => jobs.filter(j => j.agent === `${name}.darwinfleet.eth`)
