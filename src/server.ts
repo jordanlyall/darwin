@@ -49,7 +49,7 @@ server.onAfterSettle(async (ctx: any) => {
 })
 
 const app = express()
-app.set('trust proxy', true)
+app.set('trust proxy', 'loopback')
 
 app.get('/', (_req, res) => {
   res.json({ fleet: 'darwinfleet.eth', service: 'make-it-permanent', agents: Object.keys(FLEET), hire: 'POST /hire/<agent> with the file as the body. Find agents by ENS name, not by this URL.' })
@@ -81,10 +81,12 @@ const freeUsed = new Set<string>(existsSync(freeFile) ? readFileSync(freeFile, '
 let freeCount = existsSync(freeFile) ? readFileSync(freeFile, 'utf8').split('\n').filter(Boolean).length : 0
 app.use('/hire/:agent', (req: any, _res, next) => {
   const payer = String(req.headers['x-darwin-payer'] ?? '').toLowerCase()
+  // Only cloudflared reaches us, and Cloudflare overwrites CF-Connecting-IP with the real client address.
+  const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '')
   if (!/^0x[0-9a-f]{40}$/.test(payer) || req.headers['payment-signature'] || req.headers['x-payment']) return next()
-  if (freeCount >= FREE_JOBS || freeUsed.has(payer) || freeUsed.has(req.ip)) return next()
-  freeCount++; freeUsed.add(payer); freeUsed.add(req.ip)
-  appendFileSync(freeFile, JSON.stringify({ at: new Date().toISOString(), payer, ip: req.ip, agent: agentOf(req.originalUrl) }) + '\n')
+  if (freeCount >= FREE_JOBS || freeUsed.has(payer) || freeUsed.has(ip)) return next()
+  freeCount++; freeUsed.add(payer); freeUsed.add(ip); req.darwinFreeIp = ip
+  appendFileSync(freeFile, JSON.stringify({ at: new Date().toISOString(), payer, ip, agent: agentOf(req.originalUrl) }) + '\n')
   req.darwinFree = true
   next()
 })
@@ -139,7 +141,7 @@ app.post('/hire/:agent', async (req: any, res) => {
     res.json(receipt)
   } catch (e: any) {
     console.error('job failed', e)
-    if (req.darwinFree) { freeCount--; freeUsed.delete(String(req.headers['x-darwin-payer']).toLowerCase()); freeUsed.delete(req.ip) }
+    if (req.darwinFree) { freeCount--; freeUsed.delete(String(req.headers['x-darwin-payer']).toLowerCase()); freeUsed.delete(req.darwinFreeIp) }
     res.status(500).json({ error: 'preservation failed; you were not charged' })
   } finally {
     if (key) running.delete(key)
