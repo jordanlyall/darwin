@@ -82,7 +82,9 @@ let freeCount = existsSync(freeFile) ? readFileSync(freeFile, 'utf8').split('\n'
 app.use('/hire/:agent', (req: any, _res, next) => {
   const payer = String(req.headers['x-darwin-payer'] ?? '').toLowerCase()
   // Only cloudflared reaches us, and Cloudflare overwrites CF-Connecting-IP with the real client address.
-  const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '')
+  const peer = String(req.socket.remoteAddress ?? '')
+  const cf = String(req.headers['cf-connecting-ip'] ?? '')
+  const ip = /^(127\.|::1$|::ffff:127\.)/.test(peer) && /^[0-9a-f:.]{3,45}$/i.test(cf) ? cf : peer
   if (!/^0x[0-9a-f]{40}$/.test(payer) || req.headers['payment-signature'] || req.headers['x-payment']) return next()
   if (freeCount >= FREE_JOBS || freeUsed.has(payer) || freeUsed.has(ip)) return next()
   freeCount++; freeUsed.add(payer); freeUsed.add(ip); req.darwinFreeIp = ip
@@ -148,4 +150,6 @@ app.post('/hire/:agent', async (req: any, res) => {
   }
 })
 
-app.listen(PORT, () => console.log(`darwin on :${PORT}, payTo ${payTo}, facilitator ${FACILITATOR}`))
+// Loopback only: cloudflared is the one way in, so CF-Connecting-IP can't be forged from the network.
+app.listen(PORT, '127.0.0.1', () => console.log(`darwin on 127.0.0.1:${PORT}, payTo ${payTo}, facilitator ${FACILITATOR}`))
+app.listen(PORT, '::1')
